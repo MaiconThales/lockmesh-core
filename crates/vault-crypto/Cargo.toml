@@ -1,0 +1,13 @@
+[package]
+name = "vault-crypto"
+description = "Primitivas criptográficas do cofre Lockmesh (ADR-005): KDF, AEAD, HKDF, HMAC e key slots."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

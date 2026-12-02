@@ -1,0 +1,254 @@
+# CI do lockmesh-core (C-003/C-004/C-00B, plan.md §6 — parte de PR).
+# Fuzz curto/noturno, integração WebDAV e release ficam para tarefas próprias.
+#
+# Política de supply chain:
+# - Única action de terceiros: actions/checkout, fixada por SHA de commit.
+# - Toolchain via rustup (já presente nos runners), lida de rust-toolchain.toml.
+# - cargo-audit, cargo-deny e cargo-llvm-cov instalados com
+#   `cargo install --locked` em versão fixa (variáveis *_VERSION abaixo).
+# - Cobertura (RNF-08, plan.md §5.1): componente `llvm-tools-preview` vem do
+#   rust-toolchain.toml; exclusões só as de §5.1, em COVERAGE_IGNORE_REGEX
+#   (o scripts/check-coverage.sh confere que é a mesma lista dele e que os
+#   `main.rs` excluídos continuam triviais).
+# - Sem segredos, sem pull_request_target, token com permissão só de leitura.
+# - Valores de matrix/contexto entram nos `run:` só via `env:` (sem `${{ }}`
+#   interpolado no shell).
+#
+# Execução agendada (cron diário): roda SÓ os jobs `audit` e `deny`, para pegar
+# advisories novos mesmo sem push. Os demais jobs (inclusive `coverage`, `docs`
+# e `tokens`) têm `if: github.event_name != 'schedule'`.
+#
+# Concorrência: só execuções de pull_request são canceladas por um push mais
+# novo no mesmo PR; push em main, cron e workflow_dispatch rodam até o fim
+# (cada commit de main fica com o resultado completo).
+#
+# TODO(C-032): quando o workspace `fuzz/` (cargo-fuzz, fora do workspace
+# principal) entrar no CI, ele precisa ser incluído no `cargo audit`
+# (`--file fuzz/Cargo.lock`) e no `cargo deny` (`--manifest-path
+# fuzz/Cargo.toml`); hoje os dois jobs só cobrem o Cargo.lock da raiz.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Diário, 06:17 UTC (minuto fora da hora cheia para evitar fila).
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  # event_name no grupo: o cron não cancela (nem é cancelado por) um push em main.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  CARGO_AUDIT_VERSION: "0.23.0"
+  CARGO_DENY_VERSION: "0.22.2"
+  CARGO_LLVM_COV_VERSION: "0.9.2"
+  # Exclusões de cobertura (lista fechada do plan.md §5.1).
+  COVERAGE_IGNORE_REGEX: '(crates/vault-tokens/src/generated\.rs|/crates/vault-cli/src/main\.rs|/design/gen/src/main\.rs)$'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    if: github.event_name != 'schedule'
+    name: rustfmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - run: cargo fmt --all --check
+
+  clippy:
+    if: github.event_name != 'schedule'
+    name: clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+  deps-rule:
+    if: github.event_name != 'schedule'
+    name: regra de dependência (check-deps)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: check-deps
+        run: bash scripts/check-deps.sh
+      - name: autoteste do check-deps (casos proibidos devem falhar)
+        run: bash scripts/check-deps-selftest.sh
+
+  test:
+    if: github.event_name != 'schedule'
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - run: cargo test --workspace --all-targets --all-features --locked
+      - run: cargo test --workspace --doc --all-features --locked
+
+  # RNF-08 (plan.md §5.1): total >= 90% de linhas (--fail-under-lines) e
+  # >= 90% por crate (scripts/check-coverage.sh sobre os dados do passo anterior).
+  # Doctests não entram: `--doctests` é marcado como instável no cargo-llvm-cov
+  # 0.9.2 (`--help`); continuam rodando no job `test`.
+  coverage:
+    if: github.event_name != 'schedule'
+    name: cobertura (cargo llvm-cov)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml, inclui llvm-tools-preview)
+        run: rustup toolchain install && rustc --version && rustup component list --installed
+      - name: Instalar cargo-llvm-cov ${{ env.CARGO_LLVM_COV_VERSION }}
+        run: cargo install --locked cargo-llvm-cov --version "$CARGO_LLVM_COV_VERSION"
+      - name: cobertura total (>= 90% de linhas)
+        run: >-
+          cargo llvm-cov --workspace --all-features --all-targets --locked
+          --ignore-filename-regex "$COVERAGE_IGNORE_REGEX"
+          --fail-under-lines 90 --summary-only
+      - name: cobertura por crate (>= 90% de linhas)
+        run: bash scripts/check-coverage.sh
+      - name: autoteste do check-coverage
+        run: bash scripts/check-coverage-selftest.sh
+
+  # RNF-08 (plan.md §5.2): doc de itens públicos e privados sem warnings.
+  # Os lints de doc (missing_docs etc.) rodam no job `clippy`.
+  docs:
+    if: github.event_name != 'schedule'
+    name: cargo doc (-D warnings)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: cargo doc
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps --document-private-items --all-features --locked
+
+  # Os arquivos gerados (vault-tokens e pacote Dart) batem com design/tokens.json.
+  tokens:
+    if: github.event_name != 'schedule'
+    name: tokens gerados em dia (--check)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - run: cargo run -p lockmesh-tokens-gen --locked -- --check
+
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: Instalar cargo-audit ${{ env.CARGO_AUDIT_VERSION }}
+        run: cargo install --locked cargo-audit --version "$CARGO_AUDIT_VERSION"
+      - run: cargo audit --deny warnings
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain (rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: Instalar cargo-deny ${{ env.CARGO_DENY_VERSION }}
+        run: cargo install --locked cargo-deny --version "$CARGO_DENY_VERSION"
+      - run: cargo deny check advisories bans licenses sources
+
+  mobile-android:
+    if: github.event_name != 'schedule'
+    name: check Android (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain e alvo
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add "$TARGET"
+      # Só `check` (sem link): hoje não há deps em C. Quando entrarem crates com
+      # build script em C (ex.: rustls/ring), este job passa a precisar do NDK.
+      - name: cargo check
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo check --locked -p vault-engine -p vault-tokens --target "$TARGET"
+
+  mobile-ios:
+    if: github.event_name != 'schedule'
+    name: check iOS (${{ matrix.target }})
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Instalar toolchain e alvo
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add "$TARGET"
+      - name: cargo check
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo check --locked -p vault-engine -p vault-tokens --target "$TARGET"

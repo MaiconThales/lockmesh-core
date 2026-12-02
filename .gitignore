@@ -1,0 +1,20 @@
+# Build
+/target/
+**/target/
+
+# cargo-fuzz
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
+
+# Editores e SO
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Variáveis de ambiente locais (podem conter credenciais de teste)
+.env
+.env.*

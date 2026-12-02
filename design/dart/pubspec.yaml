@@ -1,0 +1,7 @@
+name: lockmesh_tokens
+description: Tokens de design do Lockmesh (gerados de design/tokens.json).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.0.0

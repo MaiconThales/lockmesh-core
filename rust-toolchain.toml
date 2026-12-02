@@ -1,0 +1,5 @@
+[toolchain]
+channel = "1.100.1"
+# llvm-tools-preview: instrumentação de cobertura do cargo-llvm-cov (RNF-08,
+# plan.md §5.1, tarefa C-00B). Componente do rustup, fora do grafo de crates.
+components = ["rustfmt", "clippy", "llvm-tools-preview"]

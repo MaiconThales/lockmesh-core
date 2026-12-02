@@ -1,0 +1,15 @@
+[package]
+name = "vault-format"
+description = "Formato em disco do cofre Lockmesh: CBOR determinístico, envelopes, header, meta, bundle e packed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vault-crypto = { path = "../vault-crypto" }
+vault-core = { path = "../vault-core" }

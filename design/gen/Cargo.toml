@@ -1,0 +1,13 @@
+[package]
+name = "lockmesh-tokens-gen"
+description = "Gerador de tokens de design (DTCG) para Rust e Dart. Só std."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

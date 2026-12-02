@@ -1,0 +1,78 @@
+# cargo-deny (C-003). Versão-alvo: cargo-deny 0.22.2 (fixada no CI), schema v2.
+# Checa advisories, licenças de terceiros, banimentos e fontes de crates.
+
+[graph]
+# Avalia o grafo para todos os alvos suportados (desktop + mobile).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+all-features = true
+
+[advisories]
+# Qualquer vulnerabilidade conhecida falha (comportamento padrão do schema v2).
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+# Exceções exigem justificativa escrita e aprovação da Segurança.
+ignore = []
+
+[licenses]
+# Licença do PRÓPRIO projeto: MIT OR Apache-2.0 (ADR-009, aceita). Os crates
+# do workspace têm `publish = false`; por isso são tratados como privados e
+# ignorados aqui.
+#
+# Licenças de TERCEIROS: allowlist provisória só com licenças permissivas,
+# compatíveis com qualquer desfecho da ADR-009. Copyleft (inclusive MPL-2.0,
+# LGPL, GPL) fica de fora até a ADR ser aceita; revisar este bloco na C-002.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.93
+# A allowlist é maior que o grafo atual (ainda sem dependências externas).
+unused-allowed-license = "allow"
+exceptions = []
+
+[licenses.private]
+ignore = true
+registries = []
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Deps internas por `path` (sem versão) entre crates `publish = false`.
+allow-wildcard-paths = true
+highlight = "all"
+# Bloqueios explícitos (ADR-004 / plan.md §2): TLS só via rustls, sem OpenSSL.
+deny = [
+    { crate = "openssl", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+    { crate = "openssl-sys", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+    { crate = "native-tls", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+    { crate = "openssl-src", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+    { crate = "boring", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+    { crate = "boring-sys", reason = "TLS só via rustls (ADR-004/plan.md §2)" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

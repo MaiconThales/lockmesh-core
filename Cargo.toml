@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "design/gen"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+# ADR-009 (aceita): crates do core sob MIT OU Apache-2.0; spec e vetores sob
+# CC-BY-4.0 (ver spec/LICENSE); apps sob GPL-3.0.
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "warn"
+unimplemented = "warn"
+mem_forget = "deny"
+# RNF-08 (plan.md §5.2): doc em todo item, público e privado. Os títulos
+# verificados são literalmente `# Errors` e `# Panics` (confirmado em C-00C).
+missing_docs_in_private_items = "deny"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"

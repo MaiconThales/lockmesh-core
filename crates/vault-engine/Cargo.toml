@@ -1,0 +1,18 @@
+[package]
+name = "vault-engine"
+description = "Fachada pública do núcleo Lockmesh: casos de uso, handles, eventos e erros."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vault-core = { path = "../vault-core" }
+vault-sync = { path = "../vault-sync" }
+vault-store = { path = "../vault-store" }
+vault-transport = { path = "../vault-transport" }
+vault-kdbx = { path = "../vault-kdbx" }
